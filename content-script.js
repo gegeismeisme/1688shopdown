@@ -154,7 +154,7 @@ function extractCardData(card, pageIndex) {
     .map((el) => cleanText(el.textContent))
     .filter(Boolean);
 
-  const productUrl = extractProductUrl(card);
+  const productUrl = extractProductUrl(card, imageEl);
 
   return {
     title,
@@ -170,7 +170,7 @@ function extractCardData(card, pageIndex) {
   };
 }
 
-function extractProductUrl(card) {
+function extractProductUrl(card, imageEl) {
   const dataHref = card.getAttribute("data-href") || card.dataset?.href;
   if (dataHref) return absolutizeUrl(dataHref);
 
@@ -183,6 +183,61 @@ function extractProductUrl(card) {
     if (match) return absolutizeUrl(match[0]);
   }
 
+  const offerId = getOfferIdFromCard(card) || getOfferIdFromImage(imageEl) || getOfferIdFromDataset(card);
+  if (offerId) {
+    return `https://detail.1688.com/offer/${offerId}.html`;
+  }
+
+  return "";
+}
+
+function getOfferIdFromCard(card) {
+  const attrNames = ["data-offerid", "data-offer-id", "data-id", "data-offerid-root", "offerid"];
+  for (const name of attrNames) {
+    const value = card.getAttribute(name);
+    if (value && /\d{5,}/.test(value)) {
+      const match = value.match(/(\d{5,})/);
+      if (match) {
+        return match[1];
+      }
+    }
+  }
+  return "";
+}
+
+function getOfferIdFromImage(imageEl) {
+  if (!imageEl) return "";
+  const attrNames = ["data-offerid", "data-offer-id", "data-img-offerid"];
+  for (const name of attrNames) {
+    const value = imageEl.getAttribute(name);
+    if (value && /\d{5,}/.test(value)) {
+      const match = value.match(/(\d{5,})/);
+      if (match) {
+        return match[1];
+      }
+    }
+  }
+  const dataSrc = imageEl.getAttribute("data-src");
+  if (dataSrc) {
+    const match = dataSrc.match(/offer\/(\d+)/i);
+    if (match) {
+      return match[1];
+    }
+  }
+  return "";
+}
+
+function getOfferIdFromDataset(card) {
+  for (const key in card.dataset) {
+    if (!Object.prototype.hasOwnProperty.call(card.dataset, key)) continue;
+    const value = card.dataset[key];
+    if (value && /\d{5,}/.test(value) && key.toLowerCase().includes("offer")) {
+      const match = value.match(/(\d{5,})/);
+      if (match) {
+        return match[1];
+      }
+    }
+  }
   return "";
 }
 
