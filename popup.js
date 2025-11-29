@@ -311,10 +311,10 @@ async function handleSingleSave() {
 
   uiState.singleSaveBusy = true;
   applyButtonStates();
-  setSingleStatus("正在生成文本...", { appendEligibilityHint: false });
+  setSingleStatus("正在生成 CSV 文件...", { appendEligibilityHint: false });
   try {
     const lines = [
-      SINGLE_PRODUCT_FIELDS.join("\t"),
+      SINGLE_PRODUCT_FIELDS.join(","),
       ...singleState.rows.map((row) => row.lineText || buildSingleRowLine(row.fields)),
     ];
     const filename = buildSingleFilename();
@@ -365,7 +365,7 @@ async function persistSingleRows() {
 function refreshSinglePreview(message) {
   if (singlePreview) {
     const lines = singleState.rows.map((row) => row.lineText || buildSingleRowLine(row.fields));
-    singlePreview.value = lines.length ? [SINGLE_PRODUCT_FIELDS.join("\t"), ...lines].join("\r\n") : "";
+    singlePreview.value = lines.length ? [SINGLE_PRODUCT_FIELDS.join(","), ...lines].join("\r\n") : "";
   }
   setSingleStatus(message ?? `暂存 ${singleState.rows.length} 条单品数据`, { appendEligibilityHint: true });
   applyButtonStates();
@@ -400,19 +400,26 @@ function findRowIndex(row) {
 }
 
 function buildSingleRowLine(fields) {
-  return SINGLE_PRODUCT_FIELDS.map((key) => escapeSingleCell(fields[key])).join("\t");
+  return SINGLE_PRODUCT_FIELDS.map((key) => escapeCsvValue(fields[key])).join(",");
 }
 
-function escapeSingleCell(value) {
-  return String(value ?? "")
+function escapeCsvValue(value) {
+  const text = String(value ?? "")
     .replace(/\r?\n/g, " ")
     .replace(/\t/g, " ")
     .trim();
+  if (!text) {
+    return "";
+  }
+  if (/[",]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
 }
 
 function buildSingleFilename() {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  return `1688-single-products-${timestamp}.txt`;
+  return `1688-single-products-${timestamp}.csv`;
 }
 
 function generateSingleRowId() {
@@ -421,7 +428,7 @@ function generateSingleRowId() {
 
 function downloadTextFile(text, filename) {
   return new Promise((resolve, reject) => {
-    const blob = new Blob(["\uFEFF" + text], { type: "text/plain;charset=utf-8" });
+    const blob = new Blob(["\uFEFF" + text], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     chrome.downloads.download(
       {
