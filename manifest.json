@@ -15,8 +15,7 @@
   "permissions": [
     "downloads",
     "storage",
-    "activeTab",
-    "scripting"
+    "activeTab"
   ],
   "host_permissions": [
     "https://*.1688.com/*"
