@@ -33,30 +33,46 @@ const singleState = {
   rows: [],
 };
 
+const uiState = {
+  running: false,
+  storeEligible: false,
+  singleEligible: false,
+  singleCollectBusy: false,
+  singleSaveBusy: false,
+  singleClearBusy: false,
+};
+
 startBtn?.addEventListener("click", async () => {
-  toggleButtons(true);
+  await refreshActiveTabContext();
+  if (!uiState.storeEligible) {
+    updateStatus("无法启动采集");
+    setStatusExtra("当前标签页不是 1688 店铺商品列表页，暂无法启动采集。");
+    return;
+  }
+
+  setRunning(true);
   updateStatus("正在尝试启动采集...");
-  statusExtra.textContent = "";
+  setStatusExtra("");
   try {
     const tabId = await ensureActiveTabId();
     await sendMessageToTab(tabId, { type: messageTypes.START });
     updateStatus("采集中，请保持页面不要关闭。");
   } catch (error) {
-    toggleButtons(false);
+    setRunning(false);
     updateStatus("启动失败");
-    statusExtra.textContent = error?.message ?? String(error);
+    setStatusExtra(error?.message ?? String(error));
   }
 });
 
 stopBtn?.addEventListener("click", async () => {
-  toggleButtons(false);
+  setRunning(false);
   updateStatus("正在停止采集...");
   try {
     const tabId = await ensureActiveTabId();
     await sendMessageToTab(tabId, { type: messageTypes.STOP });
   } catch (error) {
     updateStatus("停止失败");
-    statusExtra.textContent = error?.message ?? String(error);
+    setStatusExtra(error?.message ?? String(error));
   }
 });
 
@@ -68,42 +84,75 @@ chrome.runtime.onMessage.addListener((message) => {
   if (!message || message.target !== "popup") return;
   switch (message.type) {
     case "SCRAPE_PROGRESS": {
+      setRunning(true);
       const count = message.payload?.count ?? 0;
       updateStatus(`已采集 ${count} 条`);
       if (message.payload?.page) {
-        statusExtra.textContent = `当前页：${message.payload.page}`;
+        setStatusExtra(`当前页：${message.payload.page}`, "runtime");
+      } else {
+        setStatusExtra("", "runtime");
       }
       break;
     }
     case "SCRAPE_DONE":
-      toggleButtons(false);
+      setRunning(false);
       updateStatus(`采集完成，共 ${message.payload?.count ?? 0} 条。`);
-      statusExtra.textContent = "已自动触发 CSV 下载，请在浏览器下载列表查看。";
+      setStatusExtra("已自动触发 CSV 下载，请在浏览器下载列表查看。", "runtime");
       break;
     case "SCRAPE_ERROR":
-      toggleButtons(false);
+      setRunning(false);
       updateStatus("采集出错");
-      statusExtra.textContent = message.payload?.error ?? "未知错误";
+      setStatusExtra(message.payload?.error ?? "未知错误", "runtime");
       break;
     case "SCRAPE_STOPPED":
-      toggleButtons(false);
+      setRunning(false);
       updateStatus("采集已停止");
-      statusExtra.textContent = "";
+      setStatusExtra("", "runtime");
       break;
     default:
       break;
   }
 });
 
-initSingleCollector().catch((error) => {
-  console.error("init single collector failed:", error);
-  setSingleStatus(error?.message ?? "单品功能初始化失败");
+refreshActiveTabContext().catch((error) => {
+  console.warn("refresh active tab context failed:", error);
 });
 
-function toggleButtons(running) {
-  if (!startBtn || !stopBtn) return;
-  startBtn.disabled = running;
-  stopBtn.disabled = !running;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    refreshActiveTabContext();
+  }
+});
+
+initSingleCollector().catch((error) => {
+  console.error("init single collector failed:", error);
+  setSingleStatus(error?.message ?? "单品功能初始化失败", { appendEligibilityHint: false });
+});
+
+function setRunning(running) {
+  uiState.running = running;
+  applyButtonStates();
+  if (!running) {
+    refreshActiveTabContext();
+  }
+}
+
+function applyButtonStates() {
+  if (startBtn) {
+    startBtn.disabled = uiState.running || !uiState.storeEligible;
+  }
+  if (stopBtn) {
+    stopBtn.disabled = !uiState.running;
+  }
+  if (singleCollectBtn) {
+    singleCollectBtn.disabled = uiState.singleCollectBusy || !uiState.singleEligible;
+  }
+  if (singleSaveBtn) {
+    singleSaveBtn.disabled = uiState.singleSaveBusy || singleState.rows.length === 0;
+  }
+  if (singleClearBtn) {
+    singleClearBtn.disabled = uiState.singleClearBusy || singleState.rows.length === 0;
+  }
 }
 
 function updateStatus(text) {
@@ -112,17 +161,23 @@ function updateStatus(text) {
   }
 }
 
-async function ensureActiveTabId() {
-  const tabId = await getActiveTabId();
-  if (!tabId) {
-    throw new Error("未找到活动标签页");
-  }
-  return tabId;
+function setStatusExtra(text, source = "manual") {
+  if (!statusExtra) return;
+  statusExtra.textContent = text;
+  statusExtra.dataset.source = source;
 }
 
-async function getActiveTabId() {
+async function ensureActiveTabId() {
+  const tab = await getActiveTab();
+  if (!tab?.id) {
+    throw new Error("未找到活动标签页");
+  }
+  return tab.id;
+}
+
+async function getActiveTab() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tabs?.[0]?.id;
+  return tabs?.[0] ?? null;
 }
 
 function sendMessageToTab(tabId, payload) {
@@ -141,6 +196,59 @@ function sendMessageToTab(tabId, payload) {
   });
 }
 
+async function refreshActiveTabContext() {
+  try {
+    const tab = await getActiveTab();
+    const url = tab?.url || "";
+    uiState.storeEligible = isStoreListUrl(url);
+    uiState.singleEligible = isSingleProductUrl(url);
+  } catch (error) {
+    uiState.storeEligible = false;
+    uiState.singleEligible = false;
+    console.warn("failed to read active tab url", error);
+  }
+  applyButtonStates();
+  updateStoreEligibilityHint();
+}
+
+function updateStoreEligibilityHint() {
+  if (!statusExtra || uiState.running) return;
+  const source = statusExtra.dataset?.source;
+  if (uiState.storeEligible) {
+    if (source === "store-hint") {
+      setStatusExtra("", "manual");
+    }
+    return;
+  }
+  if (!statusExtra.textContent || source === "store-hint") {
+    setStatusExtra("当前标签页不是 1688 店铺商品列表页，暂无法启动采集。", "store-hint");
+  }
+}
+
+function isStoreListUrl(rawUrl) {
+  if (!rawUrl) return false;
+  try {
+    const url = new URL(rawUrl);
+    const hostOk = /^shop[0-9a-z]+\.1688\.com$/i.test(url.hostname);
+    const path = url.pathname.toLowerCase();
+    return hostOk && path.includes("offerlist");
+  } catch {
+    return false;
+  }
+}
+
+function isSingleProductUrl(rawUrl) {
+  if (!rawUrl) return false;
+  try {
+    const url = new URL(rawUrl);
+    const offerMatch = /offer\/\d+/i.test(url.pathname);
+    const hostMatch = /\.1688\.com$/i.test(url.hostname);
+    return hostMatch && (offerMatch || /detail\.1688\.com$/i.test(url.hostname));
+  } catch {
+    return /offer\/\d+/i.test(rawUrl);
+  }
+}
+
 async function initSingleCollector() {
   await hydrateSingleRowsFromStorage();
   refreshSinglePreview();
@@ -153,15 +261,22 @@ async function hydrateSingleRowsFromStorage() {
     singleState.rows = list.map(normalizeSingleRow);
   } catch (error) {
     console.error("load single rows failed", error);
-    setSingleStatus("读取历史单品数据失败");
+    setSingleStatus("读取历史单品数据失败", { appendEligibilityHint: false });
     singleState.rows = [];
   }
 }
 
 async function handleSingleCollect() {
   if (!singleCollectBtn) return;
-  singleCollectBtn.disabled = true;
-  setSingleStatus("正在采集当前单品...");
+  await refreshActiveTabContext();
+  if (!uiState.singleEligible) {
+    setSingleStatus("当前标签页不是单品详情页，无法采集。", { appendEligibilityHint: false });
+    return;
+  }
+
+  uiState.singleCollectBusy = true;
+  applyButtonStates();
+  setSingleStatus("正在采集当前单品...", { appendEligibilityHint: false });
   try {
     const tabId = await ensureActiveTabId();
     const response = await sendMessageToTab(tabId, { type: messageTypes.COLLECT_SINGLE });
@@ -180,20 +295,23 @@ async function handleSingleCollect() {
     const latestTitle = normalized.fields.title || normalized.fields.productId || "";
     refreshSinglePreview(`已暂存 ${singleState.rows.length} 条，最新：${latestTitle}`);
   } catch (error) {
-    setSingleStatus(error?.message ?? String(error));
+    setSingleStatus(error?.message ?? String(error), { appendEligibilityHint: false });
   } finally {
-    singleCollectBtn.disabled = false;
+    uiState.singleCollectBusy = false;
+    applyButtonStates();
   }
 }
 
 async function handleSingleSave() {
   if (!singleSaveBtn) return;
   if (!singleState.rows.length) {
-    setSingleStatus("暂无单品数据可保存");
+    setSingleStatus("暂无单品数据可保存", { appendEligibilityHint: false });
     return;
   }
-  singleSaveBtn.disabled = true;
-  setSingleStatus("正在生成文本...");
+
+  uiState.singleSaveBusy = true;
+  applyButtonStates();
+  setSingleStatus("正在生成文本...", { appendEligibilityHint: false });
   try {
     const lines = [
       SINGLE_PRODUCT_FIELDS.join("\t"),
@@ -201,33 +319,37 @@ async function handleSingleSave() {
     ];
     const filename = buildSingleFilename();
     await downloadTextFile(lines.join("\r\n"), filename);
-    setSingleStatus(`已保存 ${singleState.rows.length} 条到 ${filename}`);
+    setSingleStatus(`已保存 ${singleState.rows.length} 条到 ${filename}`, { appendEligibilityHint: false });
   } catch (error) {
-    setSingleStatus(`保存失败：${error?.message ?? String(error)}`);
+    setSingleStatus(`保存失败：${error?.message ?? String(error)}`, { appendEligibilityHint: false });
   } finally {
-    singleSaveBtn.disabled = false;
+    uiState.singleSaveBusy = false;
+    applyButtonStates();
   }
 }
 
 async function handleSingleClear() {
   if (!singleClearBtn) return;
   if (!singleState.rows.length) {
-    setSingleStatus("暂无单品数据");
+    setSingleStatus("暂无单品数据", { appendEligibilityHint: false });
     return;
   }
   const confirmed = window.confirm("确定要清空所有暂存的单品数据吗？");
   if (!confirmed) {
     return;
   }
-  singleClearBtn.disabled = true;
+
+  uiState.singleClearBusy = true;
+  applyButtonStates();
   try {
     singleState.rows = [];
     await persistSingleRows();
     refreshSinglePreview("已清空暂存的单品数据");
   } catch (error) {
-    setSingleStatus(`清空失败：${error?.message ?? String(error)}`);
+    setSingleStatus(`清空失败：${error?.message ?? String(error)}`, { appendEligibilityHint: false });
   } finally {
-    singleClearBtn.disabled = false;
+    uiState.singleClearBusy = false;
+    applyButtonStates();
   }
 }
 
@@ -245,13 +367,14 @@ function refreshSinglePreview(message) {
     const lines = singleState.rows.map((row) => row.lineText || buildSingleRowLine(row.fields));
     singlePreview.value = lines.length ? [SINGLE_PRODUCT_FIELDS.join("\t"), ...lines].join("\r\n") : "";
   }
-  setSingleStatus(message ?? `暂存 ${singleState.rows.length} 条单品数据`);
+  setSingleStatus(message ?? `暂存 ${singleState.rows.length} 条单品数据`, { appendEligibilityHint: true });
+  applyButtonStates();
 }
 
-function setSingleStatus(text) {
-  if (singleStatusEl) {
-    singleStatusEl.textContent = text;
-  }
+function setSingleStatus(text, { appendEligibilityHint = false } = {}) {
+  if (!singleStatusEl) return;
+  const hint = appendEligibilityHint && !uiState.singleEligible ? "（当前标签页不是单品详情页）" : "";
+  singleStatusEl.textContent = `${text}${hint}`;
 }
 
 function normalizeSingleRow(raw) {
