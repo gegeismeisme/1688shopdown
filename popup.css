@@ -1,0 +1,64 @@
+:root {
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  color: #222;
+  background: #fff;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+  width: 320px;
+  background: #fafafa;
+}
+
+h1 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: #ff4000;
+}
+
+.controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+button {
+  flex: 1;
+  border: none;
+  border-radius: 4px;
+  padding: 8px 12px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+#btn-start {
+  background-color: #ff4000;
+  color: #fff;
+}
+
+#btn-start:disabled {
+  background-color: #ff9f7b;
+  cursor: not-allowed;
+}
+
+#btn-stop {
+  background-color: #555;
+  color: #fff;
+}
+
+#btn-stop:disabled {
+  background-color: #bdbdbd;
+  cursor: not-allowed;
+}
+
+.status {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+#status-extra {
+  margin-top: 6px;
+  color: #666;
+  word-break: break-all;
+}

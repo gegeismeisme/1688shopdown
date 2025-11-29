@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "1688 商品采集助手",
+  "version": "0.1.0",
+  "description": "在 1688 店铺页一键采集商品并导出 CSV。",
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "downloads",
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://*.1688.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.1688.com/*"
+      ],
+      "js": [
+        "content-script.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
