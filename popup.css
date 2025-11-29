@@ -62,3 +62,83 @@ button {
   color: #666;
   word-break: break-all;
 }
+
+.single-section {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #ebebeb;
+}
+
+.single-section h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: #222;
+}
+
+.single-hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #777;
+}
+
+.single-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.single-controls button {
+  flex: 1 1 45%;
+  font-size: 13px;
+}
+
+#btn-single-collect {
+  background-color: #0f9d58;
+  color: #fff;
+}
+
+#btn-single-collect:disabled {
+  background-color: #8cd0aa;
+  cursor: not-allowed;
+}
+
+#btn-single-save {
+  background-color: #0078d4;
+  color: #fff;
+}
+
+#btn-single-save:disabled {
+  background-color: #8bbfe8;
+  cursor: not-allowed;
+}
+
+#btn-single-clear {
+  background-color: #f3f3f3;
+  color: #444;
+  border: 1px solid #dcdcdc;
+}
+
+#btn-single-clear:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+#single-status {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  color: #555;
+}
+
+#single-preview {
+  width: 100%;
+  min-height: 140px;
+  padding: 6px;
+  border: 1px solid #dadce0;
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace;
+  line-height: 1.4;
+  resize: vertical;
+  background: #fff;
+}

@@ -16,7 +16,24 @@
         <div id="status-text">请在 1688 店铺商品列表页点击“开始采集”。</div>
         <div id="status-extra"></div>
       </section>
+      <section class="single-section">
+        <h2>单品采集</h2>
+        <p class="single-hint">在单品详情页点击“采集当前单品”，可多次追加，最后统一导出。</p>
+        <div class="single-controls">
+          <button id="btn-single-collect" type="button">采集当前单品</button>
+          <button id="btn-single-save" type="button">保存到本地</button>
+          <button id="btn-single-clear" type="button">清空数据</button>
+        </div>
+        <p id="single-status">暂存 0 条单品数据</p>
+        <textarea
+          id="single-preview"
+          rows="6"
+          readonly
+          placeholder="单品数据会以制表符分隔的行展示在此处，导出时会包含表头。"
+        ></textarea>
+      </section>
     </main>
     <script src="popup.js" type="module"></script>
   </body>
 </html>
+
