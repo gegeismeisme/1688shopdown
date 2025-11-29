@@ -378,40 +378,52 @@ function isOnSingleProductPage() {
 function extractSingleProductDetail() {
   const timestamp = new Date().toISOString();
   const productUrl = location.href.split("#")[0];
-  const productId = extractOfferId();
-  const title = pickTextContent([
-    "#mod-detail-title h1",
-    ".mod-detail-title h1",
-    ".d-title h1",
-    "h1.d-title",
-    ".title-text",
-    "h1",
-  ]);
+  const offerData = getOfferContextData();
+  const tradeModel = offerData?.tradeModel?.fields || offerData?.tradeModel;
+  const sellerModel = offerData?.sellerModel?.fields || offerData?.sellerModel;
+  const gallery = offerData?.gallery?.fields || offerData?.gallery;
+  const shipping = offerData?.shippingServices?.fields || offerData?.shippingServices;
+  const rootData = offerData?.Root?.fields?.dataJson;
+
+  let productId = extractOfferId();
+  if (!productId) {
+    productId = tradeModel?.offerId || rootData?.tempModel?.offerId || gallery?.offerId || "";
+  }
+
+  let title =
+    gallery?.subject ||
+    rootData?.tempModel?.offerTitle ||
+    pickTextContent(["#productTitle h1", ".module-od-title h1", "#mod-detail-title h1", ".mod-detail-title h1", ".d-title h1", "h1.d-title", ".title-text", "h1"]);
   if (!title) {
     throw new Error("未能识别商品标题");
   }
 
-  const priceText = pickTextContent([
-    "#mod-detail-price",
-    ".mod-detail-price",
-    ".price-original-sku",
-    ".obj-price",
-    ".mod-detail-purchasing",
-  ]).replace(/\s*收藏\s*$/, "");
+  let priceText =
+    buildPriceTextFromContext(tradeModel) ||
+    pickTextContent(["#mainPrice", ".module-od-main-price", "#mod-detail-price", ".mod-detail-price", ".price-original-sku", ".obj-price", ".mod-detail-purchasing"]).replace(
+      /\s*收藏\s*$/,
+      ""
+    );
 
-  const minOrderText = searchKeywordsInContainers(["#mod-detail-purchasing", ".mod-detail-purchasing"], ["起批", "起订"]);
+  let minOrderText = buildMinOrderText(tradeModel, shipping);
+  if (!minOrderText) {
+    minOrderText = searchKeywordsInContainers(["#mod-detail-purchasing", ".mod-detail-purchasing", "#mainPrice .price-component p"], ["起批", "起订", "起卖"]);
+  }
 
-  const supplyAbility = searchKeywordsInContainers(
-    ["#mod-detail-purchasing", ".mod-detail-purchasing", "#mod-detail-service"],
-    ["供货", "发货", "现货", "生产", "周期"]
-  );
+  let supplyAbility =
+    buildSupplyText(tradeModel, shipping) ||
+    searchKeywordsInContainers(["#mod-detail-purchasing", ".mod-detail-purchasing", "#mod-detail-service", ".module-od-shipping-services"], ["供货", "发货", "现货", "生产", "周期"]);
 
-  const companyName = pickTextContent([".company-name", ".company-name a", ".company-name-text", ".company-info .name"]);
-  const companyLocation = pickTextContent([".company-address", ".company-info .address", ".company-base-info .address"]) ||
-    searchKeywordsInContainers([".company-info", ".company-base-info"], ["所在地", "地址"]);
+  const companyName =
+    sellerModel?.companyName || pickTextContent([".company-name", ".company-name a", ".company-name-text", ".company-info .name", ".shop-company-name h1", ".shop-container h1"]);
 
-  const attributesText = extractAttributePairsText();
-  const skuText = extractSkuSummary();
+  const companyLocation =
+    shipping?.location ||
+    shipping?.recieveAddress ||
+    pickTextContent([".company-address", ".company-info .address", ".company-base-info .address", ".shop-data-item-label+.shop-data-item-value", ".location"]);
+
+  const attributesText = extractAttributePairsText(offerData) || buildAttributesFromContext(offerData);
+  const skuText = buildSkuTextFromContext(tradeModel) || extractSkuSummary();
 
   return {
     productId,
@@ -455,13 +467,15 @@ function searchKeywordsInContainers(selectors, keywords) {
   return "";
 }
 
-function extractAttributePairsText() {
+function extractAttributePairsText(contextData) {
   const container =
     document.querySelector("#mod-detail-attributes") ||
     document.querySelector(".mod-detail-attributes") ||
-    document.querySelector('[data-module-id="detail-attributes"]');
+    document.querySelector('[data-module-id="detail-attributes"]') ||
+    document.querySelector("#productAttributes") ||
+    document.querySelector('[data-module="od_product_attributes"]');
   if (!container) {
-    return "";
+    return buildAttributesFromContext(contextData);
   }
 
   const rows = [];
@@ -492,7 +506,12 @@ function extractAttributePairsText() {
 }
 
 function extractSkuSummary() {
-  const container = document.querySelector("#mod-detail-spec") || document.querySelector(".mod-detail-spec") || document.querySelector(".obj-sku");
+  const container =
+    document.querySelector("#mod-detail-spec") ||
+    document.querySelector(".mod-detail-spec") ||
+    document.querySelector(".obj-sku") ||
+    document.querySelector("#skuSelection") ||
+    document.querySelector('[data-module="od_sku_selection"]');
   if (!container) {
     return "";
   }
@@ -541,4 +560,122 @@ function extractOfferId() {
 
 function escapeSingleValue(value) {
   return cleanText(String(value ?? "").replace(/\t/g, " ").replace(/\r?\n/g, " "));
+}
+
+function getOfferContextData() {
+  const direct = window.context?.result?.data;
+  if (direct) return direct;
+  const candidates = ["__OD_APP_STATE__", "__OD_STORE__", "__OD_DATA__", "__INIT_DATA__", "__INITIAL_STATE__"];
+  for (const key of candidates) {
+    const value = window[key];
+    if (!value) continue;
+    if (value?.result?.data) return value.result.data;
+    if (value?.data?.result?.data) return value.data.result.data;
+  }
+  return null;
+}
+
+function buildPriceTextFromContext(tradeModel) {
+  if (!tradeModel) return "";
+  const priceDisplay = tradeModel.offerPriceModel?.priceDisplay;
+  if (priceDisplay) return priceDisplay;
+  const minPrice = tradeModel.minPrice || tradeModel.offerPriceModel?.minPrice;
+  const maxPrice = tradeModel.maxPrice || tradeModel.offerPriceModel?.maxPrice;
+  if (minPrice && maxPrice && minPrice !== maxPrice) {
+    return `${minPrice}-${maxPrice}`;
+  }
+  return minPrice || maxPrice || "";
+}
+
+function buildMinOrderText(tradeModel, shipping) {
+  if (!tradeModel) return "";
+  const beginAmount = tradeModel.beginAmount;
+  const unit = tradeModel.unit || tradeModel.offerPriceModel?.offerUnit || shipping?.unit || shipping?.offerUnit;
+  const parts = [];
+  if (beginAmount) {
+    parts.push(`${beginAmount}${unit || ""}起订`);
+  }
+  const mix = tradeModel.mixModel;
+  if (mix?.supportMix) {
+    const mixParts = [];
+    if (mix.mixAmount) {
+      mixParts.push(`${mix.mixAmount}元`);
+    }
+    if (mix.mixNumber) {
+      mixParts.push(`${mix.mixNumber}${unit || ""}`);
+    }
+    if (mixParts.length) {
+      parts.push(`混批:${mixParts.join("/")}`);
+    }
+  }
+  return parts.join(" | ");
+}
+
+function buildSupplyText(tradeModel, shipping) {
+  const parts = [];
+  const unit = tradeModel?.unit || shipping?.unit || "";
+  if (tradeModel?.canBookedAmount) {
+    parts.push(`可订货:${tradeModel.canBookedAmount}${unit}`);
+  }
+  if (shipping?.deliveryLimitText) {
+    parts.push(shipping.deliveryLimitText);
+  }
+  if (shipping?.limitTimeDesc && shipping.limitTimeDesc !== shipping.deliveryLimitText) {
+    parts.push(shipping.limitTimeDesc);
+  }
+  if (shipping?.expectTimeDesc) {
+    parts.push(shipping.expectTimeDesc);
+  }
+  return parts.join(" | ");
+}
+
+function buildSkuTextFromContext(tradeModel) {
+  if (!tradeModel?.skuProps || !Array.isArray(tradeModel.skuProps)) {
+    return "";
+  }
+  const groups = tradeModel.skuProps
+    .map((prop) => {
+      const name = cleanText(prop.prop || prop.name || "");
+      const values = Array.isArray(prop.value) ? prop.value : Array.isArray(prop.values) ? prop.values : [];
+      const valueNames = values.map((item) => cleanText(item?.name || item?.text || "")).filter(Boolean);
+      if (!name && !valueNames.length) {
+        return "";
+      }
+      return name ? `${name}:${valueNames.join("/")}` : valueNames.join("/");
+    })
+    .filter(Boolean);
+  return groups.join(" | ");
+}
+
+function buildAttributesFromContext(contextData) {
+  if (!contextData) return "";
+  const fields = contextData.productAttributes?.fields;
+  const rows = [];
+
+  if (fields) {
+    const list = Array.isArray(fields.list) ? fields.list : Array.isArray(fields.attributes) ? fields.attributes : null;
+    if (list) {
+      list.forEach((item) => {
+        const key = cleanText(item?.name || item?.label || "");
+        const value = cleanText(item?.value || item?.text || "");
+        if (key || value) {
+          rows.push(key ? `${key}:${value}` : value);
+        }
+      });
+    }
+  }
+
+  if (!rows.length) {
+    const dataCenter = contextData.tradeModel?.offerIDatacenterSellInfo;
+    if (dataCenter && typeof dataCenter === "object") {
+      Object.entries(dataCenter).forEach(([key, value]) => {
+        const cleanValue = cleanText(String(value || ""));
+        if (cleanValue) {
+          rows.push(`${cleanText(key)}:${cleanValue}`);
+        }
+      });
+    }
+  }
+
+  return rows.join(" | ");
 }
