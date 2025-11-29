@@ -229,9 +229,9 @@ function isStoreListUrl(rawUrl) {
   if (!rawUrl) return false;
   try {
     const url = new URL(rawUrl);
-    const hostOk = /^shop[0-9a-z]+\.1688\.com$/i.test(url.hostname);
+    const hostOk = /\.1688\.com$/i.test(url.hostname);
     const path = url.pathname.toLowerCase();
-    return hostOk && path.includes("offerlist");
+    return hostOk && path.includes("/page/offerlist");
   } catch {
     return false;
   }
